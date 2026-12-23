@@ -86,6 +86,15 @@ public:
         name marketplace_name
     );
 
+    ACTION setdefmktcr(
+        name new_creator
+    );
+
+    ACTION migratebal(
+        name from,
+        name to
+    );
+
 
     ACTION withdraw(
         name owner,
@@ -561,7 +570,8 @@ void apply(uint64_t receiver, uint64_t code, uint64_t action) {
         switch(action) {
             EOSIO_DISPATCH_HELPER(atomicmarket, \
             (lognewbuyo)(logsalestart)(logauctstart) \
-            (createtbuyo)(canceltbuyo)(fulfilltbuyo))
+            (createtbuyo)(canceltbuyo)(fulfilltbuyo) \
+            (setdefmktcr)(migratebal))
         }
     } else if (code == atomicassets::ATOMICASSETS_ACCOUNT.value && action == name("transfer").value) {
         eosio::execute_action(name(receiver), name(code), &atomicmarket::receive_asset_transfer);

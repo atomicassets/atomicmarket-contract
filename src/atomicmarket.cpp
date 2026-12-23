@@ -355,8 +355,66 @@ ACTION atomicmarket::regmarket(
 
 
 /**
+* Sets the creator of the default marketplace (empty name "").
+* This determines who receives maker/taker marketplace fees for the default marketplace.
+*
+* @required_auth The contract itself
+*/
+ACTION atomicmarket::setdefmktcr(name new_creator) {
+    require_auth(get_self());
+    check(is_account(new_creator), "new_creator account does not exist");
+
+    auto mkt_itr = marketplaces.require_find(name("").value, "Default marketplace not found");
+    marketplaces.modify(mkt_itr, same_payer, [&](auto &_marketplace) {
+        _marketplace.creator = new_creator;
+    });
+}
+
+
+/**
+* Migrates all accumulated balances from one account to another.
+* Used when the fee collection account changes and balances need to be transferred.
+*
+* @required_auth The contract itself
+*/
+ACTION atomicmarket::migratebal(name from, name to) {
+    require_auth(get_self());
+    check(is_account(to), "to account does not exist");
+
+    auto from_itr = balances.find(from.value);
+    check(from_itr != balances.end(), "No balances found for from account");
+
+    auto to_itr = balances.find(to.value);
+    if (to_itr == balances.end()) {
+        balances.emplace(get_self(), [&](auto &_balance) {
+            _balance.owner = to;
+            _balance.quantities = from_itr->quantities;
+        });
+    } else {
+        vector<asset> merged = to_itr->quantities;
+        for (const auto &from_qty : from_itr->quantities) {
+            bool found = false;
+            for (auto &to_qty : merged) {
+                if (to_qty.symbol == from_qty.symbol) {
+                    to_qty += from_qty;
+                    found = true;
+                    break;
+                }
+            }
+            if (!found) merged.push_back(from_qty);
+        }
+        balances.modify(to_itr, same_payer, [&](auto &_balance) {
+            _balance.quantities = merged;
+        });
+    }
+
+    balances.erase(from_itr);
+}
+
+
+/**
 * Withdraws a token from a users balance. The specified token is then transferred to the user.
-* 
+*
 * @required_auth owner
 */
 ACTION atomicmarket::withdraw(
