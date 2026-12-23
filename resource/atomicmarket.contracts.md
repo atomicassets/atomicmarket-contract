@@ -109,6 +109,48 @@ This action may only be called with the permission of {{$action.account}}.
 
 
 
+<h1 class="contract">updconftoken</h1>
+
+---
+spec_version: "0.2.0"
+title: Update configured token contract
+summary: 'Updates the token contract for {{nowrap token_symbol}} in the supported tokens list to {{nowrap token_contract}}'
+icon: https://atomicassets.io/image/logo256.png#108AEE3530F4EB368A4B0C28800894CFBABF46534F48345BF6453090554C52D5
+---
+<b>Description:</b>
+<div class="description">
+Updates the token contract configured for {{token_symbol}} to {{token_contract}} once deposits for {{token_symbol}} are frozen, both the previous and target token contracts define {{token_symbol}} in their stat tables, and the contract holds zero balance of {{token_symbol}} on the previous token contract. Unfreezes {{token_symbol}} automatically on completion.
+</div>
+
+<b>Clauses:</b>
+<div class="clauses">
+This action may only be called with the permission of {{$action.account}}.
+</div>
+
+
+
+
+<h1 class="contract">freezetoken</h1>
+
+---
+spec_version: "0.2.0"
+title: Freeze or unfreeze token deposits
+summary: '{{#if frozen}}Freezes{{else}}Unfreezes{{/if}} incoming deposits for {{nowrap token_symbol}}'
+icon: https://atomicassets.io/image/logo256.png#108AEE3530F4EB368A4B0C28800894CFBABF46534F48345BF6453090554C52D5
+---
+<b>Description:</b>
+<div class="description">
+{{#if frozen}}Blocks incoming deposits for {{token_symbol}} while keeping withdrawals and refunds available so liabilities can be verified and drained before updconftoken.{{else}}Re-enables incoming deposits for {{token_symbol}}.{{/if}}
+</div>
+
+<b>Clauses:</b>
+<div class="clauses">
+This action may only be called with the permission of {{$action.account}}.
+</div>
+
+
+
+
 <h1 class="contract">adddelphi</h1>
 
 ---
@@ -1303,4 +1345,25 @@ Logs the amount credited to the internal balance of {{collection_author}}, the a
 <b>Clauses:</b>
 <div class="clauses">
 This action may only be called by the AtomicMarket contract itself.
+</div>
+
+
+
+
+<h1 class="contract">refundbal</h1>
+
+---
+spec_version: "0.2.0"
+title: Refund stored token balance
+summary: 'Refunds the stored {{nowrap token_symbol}} balance of {{nowrap owner}} back to {{nowrap owner}}'
+icon: https://atomicassets.io/image/logo256.png#108AEE3530F4EB368A4B0C28800894CFBABF46534F48345BF6453090554C52D5
+---
+<b>Description:</b>
+<div class="description">
+Transfers the entire stored {{token_symbol}} balance of {{owner}} back to {{owner}} on the currently configured token contract using the standard withdrawal memo.
+</div>
+
+<b>Clauses:</b>
+<div class="clauses">
+This action may only be called with the permission of {{$action.account}}.
 </div>
