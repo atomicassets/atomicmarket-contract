@@ -108,6 +108,94 @@ ACTION atomicmarket::addconftoken(name token_contract, symbol token_symbol) {
 
 
 /**
+* Freezes or unfreezes incoming deposits for a configured token symbol.
+*
+* Freezing blocks receive_token_transfer for token_symbol while keeping withdraw and
+* refundbal available, closing the TOCTOU window between off-chain liability verification
+* and updconftoken.
+*
+* @required_auth The contract itself
+*/
+ACTION atomicmarket::freezetoken(symbol token_symbol, bool frozen) {
+    require_auth(get_self());
+
+    check(token_symbol.is_valid(), "Invalid type token_symbol");
+    check(is_symbol_supported(token_symbol), "No supported token with this symbol exists");
+
+    auto frozen_itr = frozentokens.find(token_symbol.raw());
+
+    if (frozen) {
+        check(frozen_itr == frozentokens.end(), "This token symbol is already frozen");
+        frozentokens.emplace(get_self(), [&](auto &_frozen) {
+            _frozen.token_symbol = token_symbol;
+        });
+    } else {
+        check(frozen_itr != frozentokens.end(), "This token symbol is not frozen");
+        frozentokens.erase(frozen_itr);
+    }
+}
+
+
+/**
+* Updates the token contract of an already configured token symbol (update configured token).
+*
+* Requires deposits for token_symbol to be frozen via freezetoken (closing the TOCTOU
+* window while operators verify zero internal liabilities), validates that both the old
+* and target token contracts define the exact symbol in their stat tables, enforces O(1)
+* solvency by requiring zero balance on the old token contract's accounts table, updates
+* supported_tokens in place, and unfreezes the symbol automatically.
+*
+* @required_auth The contract itself
+*/
+ACTION atomicmarket::updconftoken(name token_contract, symbol token_symbol) {
+    require_auth(get_self());
+
+    check(token_symbol.is_valid(), "Invalid type token_symbol");
+    check(is_account(token_contract), "The specified token contract account does not exist");
+
+    config_s current_config = config.get();
+
+    auto token_itr = std::find_if(
+        current_config.supported_tokens.begin(),
+        current_config.supported_tokens.end(),
+        [&](const TOKEN &supported_token) {
+            return supported_token.token_symbol == token_symbol;
+        }
+    );
+    check(token_itr != current_config.supported_tokens.end(),
+        "No supported token with this symbol exists");
+
+    name old_token_contract = token_itr->token_contract;
+    check(token_contract != old_token_contract,
+        "The specified token contract is already configured for this symbol");
+
+    auto frozen_itr = frozentokens.find(token_symbol.raw());
+    check(frozen_itr != frozentokens.end(),
+        "Token deposits must be frozen before updating its token contract");
+
+    eosio_token::stats_t old_stats(old_token_contract, token_symbol.code().raw());
+    auto old_stat_itr = old_stats.find(token_symbol.code().raw());
+    check(old_stat_itr != old_stats.end() && old_stat_itr->supply.symbol == token_symbol,
+        "The specified token symbol does not exist on the old token contract");
+
+    eosio_token::stats_t new_stats(token_contract, token_symbol.code().raw());
+    auto stat_itr = new_stats.find(token_symbol.code().raw());
+    check(stat_itr != new_stats.end() && stat_itr->supply.symbol == token_symbol,
+        "The specified token symbol does not exist on the target token contract");
+
+    eosio_token::accounts_t old_accounts(old_token_contract, get_self().value);
+    auto acct_itr = old_accounts.find(token_symbol.code().raw());
+    check(acct_itr == old_accounts.end() ||
+              (acct_itr->balance.symbol == token_symbol && acct_itr->balance.amount == 0),
+        "Contract still holds a non-zero balance of this token on the old token contract");
+
+    token_itr->token_contract = token_contract;
+    config.set(current_config, get_self());
+    frozentokens.erase(frozen_itr);
+}
+
+
+/**
 * Adds a stable pair that can be used for stable sales
 * 
 * @required_auth The contract itself
@@ -380,6 +468,7 @@ ACTION atomicmarket::setdefmktcr(name new_creator) {
 ACTION atomicmarket::migratebal(name from, name to) {
     require_auth(get_self());
     check(is_account(to), "to account does not exist");
+    check(from != to, "from and to must be different accounts");
 
     auto from_itr = balances.find(from.value);
     check(from_itr != balances.end(), "No balances found for from account");
@@ -409,6 +498,39 @@ ACTION atomicmarket::migratebal(name from, name to) {
     }
 
     balances.erase(from_itr);
+}
+
+
+/**
+* Refunds an account's entire stored balance for a single token symbol directly back to
+* that account (refund balance).
+*
+* Uses the standard withdrawal transfer path ("AtomicMarket Withdrawal") and always sends
+* strictly to owner. Intended to drain remaining holders atomically in the same
+* transaction as updconftoken so no deposit can front-run between drain and swap.
+*
+* @required_auth The contract itself
+*/
+ACTION atomicmarket::refundbal(name owner, symbol token_symbol) {
+    require_auth(get_self());
+
+    check(token_symbol.is_valid(), "Invalid type token_symbol");
+
+    auto balance_itr = balances.require_find(owner.value,
+        "The specified account does not have a balance table row");
+
+    asset quantity;
+    bool found = false;
+    for (const asset &token : balance_itr->quantities) {
+        if (token.symbol == token_symbol) {
+            quantity = token;
+            found = true;
+            break;
+        }
+    }
+    check(found, "The specified account does not have a balance for the specified symbol");
+
+    internal_withdraw_tokens(owner, quantity, "AtomicMarket Withdrawal");
 }
 
 
@@ -1453,6 +1575,8 @@ void atomicmarket::receive_token_transfer(name from, name to, asset quantity, st
     }
 
     check(is_token_supported(get_first_receiver(), quantity.symbol), "The transferred token is not supported");
+    check(frozentokens.find(quantity.symbol.raw()) == frozentokens.end(),
+        "Deposits for this token are currently frozen");
 
     if (memo == "deposit") {
         internal_add_balance(from, quantity);

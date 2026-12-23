@@ -22,7 +22,7 @@ AtomicMarket is a marketplace to sell and auction [AtomicAssets](https://github.
 
 - **Support for any standard token**
 
-	The AtomicMarket supports adding any number of standard tokens to support. This means that the market is not limited to a chain's core token (e.g. WAX), but instead new tokens can be added, which can then be used to sell and auction NFTs for.
+	The AtomicMarket supports adding any number of standard tokens to support. This means that the market is not limited to a chain's core token (e.g. WAX), but instead new tokens can be added, which can then be used to sell and auction NFTs for. Contract administration also includes `freezetoken` to pause incoming deposits for a token during migration, `refundbal` (refund balance) to return a holder's stored balance directly to that account, and `updconftoken` (update configured token) to swap the frozen symbol's token contract once the old contract balance is zero.
 
 - **Delphioracle Sales**
 
