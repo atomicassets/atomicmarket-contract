@@ -9,6 +9,28 @@ summary line, then carries the sections that `RELEASING.md` defines, in that
 order; the entry is the editorial text of the version's GitHub Release. This
 project follows semantic versioning.
 
+## [2.1.0]
+
+Safe in-place updates of a configured token's contract account through deposit freeze, per-account balance refund, and zero-balance verification.
+
+### Upgrading
+
+| Asset | sha256 |
+| --- | --- |
+| `atomicmarket.wasm` | `` |
+| `atomicmarket.abi` | `` |
+
+- The ABI is additive against v2.0.0: nothing is removed and no existing struct changes shape. The published ABI is the legacy-compat build (`uint8[]`) at `eosio::abi/1.2`.
+- The final surface is 54 actions and 13 tables. The existing tables keep their layout, and the added table is `frozentokens`.
+- The deploy is a `setcode` plus `setabi`. On-chain state is preserved, and existing sales, auctions, buyoffers, and template buyoffers keep working.
+- `setversion` takes `2.1.0`.
+
+### Features
+
+- `freezetoken(token_symbol, frozen)` inserts or removes a token symbol in `frozentokens` (keyed by `token_symbol.raw()`) and rejects incoming token deposits while frozen, closing the window for concurrent deposits or external token-contract mutation during a migration. (#24)
+- `refundbal(owner, token_symbol)` returns an account's stored market balance for `token_symbol` directly to `owner` through the standard `"AtomicMarket Withdrawal"` transfer path so remaining holders can be drained before a token-contract swap. (#24)
+- `updconftoken(token_contract, token_symbol)` updates an existing entry in `config.supported_tokens` in place after requiring that `token_symbol` is frozen, that both the old and new token contracts declare `token_symbol` with exact precision in their `stat` tables, and that the contract's `accounts` balance on the old token contract is absent or zero with exact symbol match, then unfreezes `token_symbol`. (#24)
+
 ## [2.0.0] - 2026-08-03
 
 The AtomicMarket v2 contract: royalty splits, single-asset listings, and a collection fee charged at execution time.

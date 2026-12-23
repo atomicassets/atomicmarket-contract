@@ -19,6 +19,26 @@ using namespace atomicdata;
 
 static constexpr name DEFAULT_MARKETPLACE_CREATOR = name("fees.atomic");
 
+// External eosio.token table layouts read by updconftoken. Kept outside the
+// CONTRACT class so CDT abigen does not emit them as tables of atomicmarket.
+namespace eosio_token {
+    struct account {
+        asset balance;
+
+        uint64_t primary_key() const { return balance.symbol.code().raw(); }
+    };
+    typedef multi_index <name("accounts"), account> accounts_t;
+
+    struct currency_stats {
+        asset supply;
+        asset max_supply;
+        name  issuer;
+
+        uint64_t primary_key() const { return supply.symbol.code().raw(); }
+    };
+    typedef multi_index <name("stat"), currency_stats> stats_t;
+}
+
 
 /**
 * This function takes a vector of asset ids, sorts them and then returns the sha256 hash
@@ -80,6 +100,16 @@ public:
         symbol token_symbol
     );
 
+    ACTION updconftoken(
+        name token_contract,
+        symbol token_symbol
+    );
+
+    ACTION freezetoken(
+        symbol token_symbol,
+        bool frozen
+    );
+
     ACTION adddelphi(
         name delphi_pair_name,
         bool invert_delphi_pair,
@@ -127,6 +157,12 @@ public:
     ACTION migratebal(
         name from,
         name to
+    );
+
+
+    ACTION refundbal(
+        name owner,
+        symbol token_symbol
     );
 
 
@@ -621,6 +657,15 @@ private:
 
     typedef multi_index <name("counters"), counters_s> counters_t;
 
+    // Symbols whose incoming deposits are frozen pending a token-contract swap.
+    TABLE frozentokens_s {
+        symbol token_symbol;
+
+        uint64_t primary_key() const { return token_symbol.raw(); };
+    };
+
+    typedef multi_index <name("frozentokens"), frozentokens_s> frozentokens_t;
+
 
     TABLE bonusfees_s {
         uint64_t               bonusfee_id;
@@ -675,6 +720,7 @@ private:
 
     marketplaces_t get_marketplaces() { return marketplaces_t(get_self(), get_self().value); }
     counters_t     get_counters() { return counters_t(get_self(), get_self().value); }
+    frozentokens_t get_frozentokens() { return frozentokens_t(get_self(), get_self().value); }
     bonusfees_t    get_bonusfees() { return bonusfees_t(get_self(), get_self().value); }
     config_t       get_config() { return config_t(get_self(), get_self().value); }
 
