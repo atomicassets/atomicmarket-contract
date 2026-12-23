@@ -17,8 +17,8 @@ Safe in-place updates of a configured token's contract account through deposit f
 
 | Asset | sha256 |
 | --- | --- |
-| `atomicmarket.wasm` | `` |
-| `atomicmarket.abi` | `` |
+| `atomicmarket.wasm` | `150675131dd00c040843094a265cd4f1894994204dc6c95e49ddc6be4fd1f643` |
+| `atomicmarket.abi` | `345c817f39a51b80126e8d7a91c1db908afcb3a71bc602b7d798a288bbe4c9f` |
 
 - The ABI is additive against v2.0.0: nothing is removed and no existing struct changes shape. The published ABI is the legacy-compat build (`uint8[]`) at `eosio::abi/1.2`.
 - The final surface is 54 actions and 13 tables. The existing tables keep their layout, and the added table is `frozentokens`.
