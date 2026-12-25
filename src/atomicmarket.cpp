@@ -258,6 +258,39 @@ ACTION atomicmarket::adddelphi(
 
 
 /**
+* Removes a configured delphi symbol pair (delete delphi pair)
+*
+* @required_auth The contract itself
+*/
+ACTION atomicmarket::deldelphi(
+    symbol listing_symbol,
+    symbol settlement_symbol
+) {
+    require_auth(get_self());
+
+    check(listing_symbol.is_valid(), "Invalid type listing_symbol");
+    check(settlement_symbol.is_valid(), "Invalid type settlement_symbol");
+
+    auto config = get_config();
+    config_s current_config = config.get();
+
+    auto pair_itr = std::find_if(
+        current_config.supported_symbol_pairs.begin(),
+        current_config.supported_symbol_pairs.end(),
+        [&](const SYMBOLPAIR &symbol_pair) {
+            return symbol_pair.listing_symbol == listing_symbol &&
+                   symbol_pair.settlement_symbol == settlement_symbol;
+        }
+    );
+    check(pair_itr != current_config.supported_symbol_pairs.end(),
+        "No symbol pair with the specified listing - settlement symbol combination exists");
+
+    current_config.supported_symbol_pairs.erase(pair_itr);
+    config.set(current_config, get_self());
+}
+
+
+/**
 * Sets the maker and taker market fee
 *
 * @required_auth The contract itself
@@ -607,6 +640,43 @@ ACTION atomicmarket::withdraw(
 
 
 /**
+* Registers an account to receive royalty split payouts (register royalty recipient).
+*
+* The registering account pays the RAM for its registry row so collection authors cannot
+* create contract-paid balance rows for unconsenting accounts.
+*
+* @required_auth owner
+*/
+ACTION atomicmarket::regroyrecv(name owner) {
+    require_auth(owner);
+
+    auto royrecips = get_royrecips();
+    check(royrecips.find(owner.value) == royrecips.end(),
+        "This account is already registered as a royalty recipient");
+
+    royrecips.emplace(owner, [&](auto &_row) {
+        _row.owner = owner;
+    });
+}
+
+
+/**
+* Removes an account's royalty recipient registration (delete royalty recipient).
+*
+* @required_auth owner
+*/
+ACTION atomicmarket::delroyrecv(name owner) {
+    require_auth(owner);
+
+    auto royrecips = get_royrecips();
+    auto itr = royrecips.require_find(owner.value,
+        "This account is not registered as a royalty recipient");
+
+    royrecips.erase(itr);
+}
+
+
+/**
 * Creates or updates the royalty split config for a collection
 *
 * The founders category is a list of global recipients that applies to every settlement
@@ -633,7 +703,7 @@ ACTION atomicmarket::setroyalconf(
         "At least one of the category split weights must be greater than 0");
 
     if (split_founders > 0) {
-        validate_royalty_recipients(founders);
+        validate_royalty_recipients(founders, ram_payer);
     } else {
         check(founders.size() == 0, "founders must be empty when split_founders is 0");
     }
@@ -725,7 +795,7 @@ ACTION atomicmarket::settemplroy(
     collection_templates.require_find((uint64_t) template_id,
         "No template with this id exists within the specified collection");
 
-    validate_royalty_recipients(recipients);
+    validate_royalty_recipients(recipients, ram_payer);
 
     auto royaltytemp = get_royaltytemp(collection_name);
     auto template_royalty_itr = royaltytemp.find((uint64_t) template_id);
@@ -808,7 +878,7 @@ ACTION atomicmarket::setattrroy(
 
     check(rule_weight > 0, "rule_weight must be greater than 0");
 
-    validate_royalty_recipients(recipients);
+    validate_royalty_recipients(recipients, ram_payer);
 
     checksum256 lookup_hash = hash_attribute_royalty(source, field, value);
 
@@ -1278,13 +1348,19 @@ ACTION atomicmarket::cancelauct(
             check(auction_itr->asset_ids.size() > 1,
                 "This auction already has a bid. Auctions with bids can't be cancelled");
 
-            // Legacy bundle auction with a bid: it can be dissolved as long as neither side
-            // has claimed yet (a partial claim means one side was already served - refunding
-            // or returning then would pay one party twice)
+            // Legacy bundle auction with a bid: refund and clear the bidder first without
+            // pushing an inline asset transfer to the seller in the same action, so a seller
+            // contract rejecting the return cannot lock the winning bid. A follow-up no-bid
+            // cancelauct returns the assets and erases the row.
             check(!auction_itr->claimed_by_seller && !auction_itr->claimed_by_buyer,
                 "Partially claimed legacy bundle auctions have to be wrapped up using the claim actions");
 
             internal_add_balance(auction_itr->current_bidder, auction_itr->current_bid);
+            auctions.modify(auction_itr, same_payer, [&](auto &_auction) {
+                _auction.current_bidder = name("");
+                _auction.current_bid = asset(0, _auction.current_bid.symbol);
+            });
+            return;
         }
 
         internal_transfer_assets(
@@ -1320,18 +1396,21 @@ ACTION atomicmarket::auctionbid(
         "No auction with this auction_id exists");
 
     if (auction_itr->asset_ids.size() > 1) {
-        // Legacy bundle auction, created before bundle listings were removed. Bundles can
-        // no longer be bid on - attempting to do so dissolves the auction instead: an
-        // existing bid is refunded and custodied assets are returned to the seller.
-        // Partially claimed auctions can't be dissolved (one side was already served and
-        // a refund would pay twice) - those have to be wrapped up via the claim actions
+        // Legacy bundle auction: dissolve instead of bidding (see cancelauct for the
+        // two-step refund and asset-return flow when a bid exists and assets are in custody).
         check(!auction_itr->claimed_by_seller && !auction_itr->claimed_by_buyer,
             "Partially claimed legacy bundle auctions have to be wrapped up using the claim actions");
 
         if (auction_itr->current_bidder != name("")) {
             internal_add_balance(auction_itr->current_bidder, auction_itr->current_bid);
-        }
-        if (auction_itr->assets_transferred) {
+            if (auction_itr->assets_transferred) {
+                auctions.modify(auction_itr, same_payer, [&](auto &_auction) {
+                    _auction.current_bidder = name("");
+                    _auction.current_bid = asset(0, _auction.current_bid.symbol);
+                });
+                return;
+            }
+        } else if (auction_itr->assets_transferred) {
             internal_transfer_assets(
                 auction_itr->seller,
                 auction_itr->asset_ids,
@@ -1416,18 +1495,13 @@ ACTION atomicmarket::auctclaimbuy(
         "The auction has already been claimed by the buyer");
 
     if (auction_itr->asset_ids.size() > 1 && !auction_itr->claimed_by_seller) {
-        // Legacy bundle auction that ended before bundle listings were removed and that
-        // nobody has claimed yet: it is dissolved instead - the winning bid is refunded
-        // and the assets are returned to the seller.
-        // If the seller HAS already claimed (pre-removal), they were paid out, so the
-        // assets must still go to the winning bidder - the normal claim below handles that
+        // Unclaimed legacy bundle auction: refund and clear the bidder (see cancelauct for
+        // the follow-up asset return). If the seller already claimed, normal claim below runs.
         internal_add_balance(auction_itr->current_bidder, auction_itr->current_bid);
-        internal_transfer_assets(
-            auction_itr->seller,
-            auction_itr->asset_ids,
-            "AtomicMarket Dissolved Legacy Bundle Auction - ID # " + to_string(auction_id)
-        );
-        auctions.erase(auction_itr);
+        auctions.modify(auction_itr, same_payer, [&](auto &_auction) {
+            _auction.current_bidder = name("");
+            _auction.current_bid = asset(0, _auction.current_bid.symbol);
+        });
         return;
     }
 
@@ -1475,20 +1549,14 @@ ACTION atomicmarket::auctclaimsel(
         "The auction has already been claimed by the seller");
 
     if (auction_itr->asset_ids.size() > 1 && !auction_itr->claimed_by_buyer) {
-        // Legacy bundle auction that ended before bundle listings were removed and that
-        // nobody has claimed yet: it is dissolved instead - the winning bid is refunded
-        // and the assets are returned to the seller.
-        // If the buyer HAS already claimed the assets (pre-removal), the seller must still
-        // be paid - the payout below handles that. Bundles never touch the royalty split
-        // engine: internal_payout_sale credits the collection cut of multi-asset payouts
-        // to the collection author in full
+        // Unclaimed legacy bundle auction: refund and clear the bidder (see cancelauct for
+        // the follow-up asset return). If the buyer already claimed, normal payout below
+        // credits the full collection fee to the collection author.
         internal_add_balance(auction_itr->current_bidder, auction_itr->current_bid);
-        internal_transfer_assets(
-            auction_itr->seller,
-            auction_itr->asset_ids,
-            "AtomicMarket Dissolved Legacy Bundle Auction - ID # " + to_string(auction_id)
-        );
-        auctions.erase(auction_itr);
+        auctions.modify(auction_itr, same_payer, [&](auto &_auction) {
+            _auction.current_bidder = name("");
+            _auction.current_bid = asset(0, _auction.current_bid.symbol);
+        });
         return;
     }
 
@@ -1851,6 +1919,8 @@ ACTION atomicmarket::fulfilltbuyo(
 
     // Ensure the person selling authorized the transaction
     require_auth(seller);
+
+    check(seller != buyoffer_itr->buyer, "You can't fulfill your own template buyoffer");
 
     // Verify the seller is offering an asset of the correct template
     auto seller_assets = atomicassets::get_assets(seller);
@@ -2435,16 +2505,21 @@ name atomicmarket::require_collection_author(name collection_name) {
 
 /**
 * Checks that a royalty recipients list is valid: non-empty, bounded, no duplicate recipients,
-* every recipient is an existing account and every weight is positive
+* every recipient is an existing account registered in royrecips (or the collection author),
+* and every weight is positive
 */
-void atomicmarket::validate_royalty_recipients(const ROYALTYPAIR_V &recipients) {
+void atomicmarket::validate_royalty_recipients(const ROYALTYPAIR_V &recipients, name collection_author) {
     check(recipients.size() > 0, "The recipients list must not be empty");
     check(recipients.size() <= 64, "The recipients list can hold 64 entries max");
 
+    auto royrecips = get_royrecips();
     for (size_t i = 0; i < recipients.size(); i++) {
         check(recipients[i].weight > 0, "Recipient weights must be greater than 0");
         check(is_account(recipients[i].recipient),
             ("At least one recipient is not a valid account - " + recipients[i].recipient.to_string()).c_str());
+        check(recipients[i].recipient == collection_author ||
+                  royrecips.find(recipients[i].recipient.value) != royrecips.end(),
+            ("Royalty recipient is not registered - " + recipients[i].recipient.to_string()).c_str());
 
         for (size_t j = i + 1; j < recipients.size(); j++) {
             check(recipients[j].recipient != recipients[i].recipient,
@@ -2603,43 +2678,55 @@ asset atomicmarket::calc_settlement_price(
         return listing_price;
     }
 
+    check(intended_delphi_median > 0, "The intended delphi median must be positive");
+
     SYMBOLPAIR symbol_pair = require_get_symbol_pair(listing_price.symbol, settlement_symbol);
 
     delphioracle::datapoints_t datapoints = delphioracle::get_datapoints(symbol_pair.delphi_pair_name);
 
+    time_point now = current_time_point();
     bool found_point_with_median = false;
     for (auto itr = datapoints.begin(); itr != datapoints.end(); itr++) {
-        if (itr->median == intended_delphi_median) {
+        if (itr->median == intended_delphi_median &&
+            itr->timestamp <= now &&
+            itr->timestamp >= now - eosio::seconds(MAX_DELPHI_DATAPOINT_AGE_SECONDS)) {
             found_point_with_median = true;
             break;
         }
     }
     check(found_point_with_median,
-        "No datapoint with the intended median was found. You likely took too long to confirm your transaction");
+        "No datapoint with the intended median was found within the allowed age window. You likely took too long to confirm your transaction");
 
 
     //Using the price denoted in the listing symbol and the median price provided by the delphioracle,
     //the final price in the settlement token is calculated
     auto delphi_pairs = delphioracle::get_pairs();
-    auto pair_itr = delphi_pairs.find(symbol_pair.delphi_pair_name.value);
+    auto pair_itr = delphi_pairs.require_find(symbol_pair.delphi_pair_name.value,
+        "The configured delphi oracle pair does not exist");
+    check(pair_itr->active, "The configured delphi oracle pair is not active");
+    check(pair_itr->quoted_precision <= 18,
+        "The configured delphi oracle pair has an invalid quoted_precision");
 
-    uint64_t settlement_price_amount;
+    double computed_amount;
 
     if (!symbol_pair.invert_delphi_pair) {
         //Normal
-        settlement_price_amount = (double) listing_price.amount / (double) intended_delphi_median * pow(
-            10, pair_itr->quoted_precision + settlement_symbol.precision() -
-                listing_price.symbol.precision()
+        computed_amount = (double) listing_price.amount / (double) intended_delphi_median * pow(
+            10, (int64_t) pair_itr->quoted_precision + (int64_t) settlement_symbol.precision() -
+                (int64_t) listing_price.symbol.precision()
         );
     } else {
         //Inverted
-        settlement_price_amount = (double) listing_price.amount * (double) intended_delphi_median * pow(
-            10, -pair_itr->quoted_precision + settlement_symbol.precision() -
-                listing_price.symbol.precision()
+        computed_amount = (double) listing_price.amount * (double) intended_delphi_median * pow(
+            10, -(int64_t) pair_itr->quoted_precision + (int64_t) settlement_symbol.precision() -
+                (int64_t) listing_price.symbol.precision()
         );
     }
 
-    return asset(settlement_price_amount, settlement_symbol);
+    check(isfinite(computed_amount) && computed_amount >= 1.0 && computed_amount < (double) asset::max_amount,
+        "Calculated settlement price is out of range");
+
+    return asset((int64_t) computed_amount, settlement_symbol);
 }
 
 
@@ -2707,13 +2794,15 @@ void atomicmarket::internal_payout_sale(
     asset seller_cut_quantity = quantity;
 
     // Maker market fee
-    auto maker_itr = marketplaces.find(maker_marketplace.value);
+    auto maker_itr = marketplaces.require_find(maker_marketplace.value,
+        "The maker marketplace does not exist");
     asset maker_cut = asset((uint64_t)(current_config.maker_market_fee * (double) quantity.amount), quantity.symbol);
     internal_add_balance(maker_itr->creator, maker_cut);
     seller_cut_quantity -= maker_cut;
 
     // Taker market fee
-    auto taker_itr = marketplaces.find(taker_marketplace.value);
+    auto taker_itr = marketplaces.require_find(taker_marketplace.value,
+        "The taker marketplace does not exist");
     asset taker_cut = asset((uint64_t)(current_config.taker_market_fee * (double) quantity.amount), quantity.symbol);
     internal_add_balance(taker_itr->creator, taker_cut);
     seller_cut_quantity -= taker_cut;
@@ -2862,8 +2951,17 @@ void atomicmarket::distribute_collection_fee(
     uint64_t base_share = (uint64_t) total_fee.amount / asset_ids.size();
     uint64_t first_asset_extra = (uint64_t) total_fee.amount % asset_ids.size();
 
-    // Splits an amount across a recipients list proportional to the recipient weights and
-    // returns the individual payouts (for the royalty distribution log actions)
+    auto royrecips = get_royrecips();
+    auto balances = get_balances();
+    auto is_eligible_royalty_recipient = [&](name recipient) -> bool {
+        return recipient == collection_author ||
+               royrecips.find(recipient.value) != royrecips.end() ||
+               balances.find(recipient.value) != balances.end();
+    };
+
+    // Splits amount across recipients proportional to weights and returns log payouts.
+    // Ineligible recipients (not author, not in royrecips, and no existing balances row)
+    // fold into author_fallback so settlement never allocates contract-paid balance rows.
     auto distribute_to_recipients = [&](const ROYALTYPAIR_V &recipients, uint64_t amount) -> ROYALTYPAYOUT_V {
         ROYALTYPAYOUT_V payouts = {};
         if (amount == 0) {
@@ -2877,9 +2975,15 @@ void atomicmarket::distribute_collection_fee(
         for (const ROYALTYPAIR &royalty_pair : recipients) {
             uint64_t payout = (uint64_t)(((__uint128_t) amount * royalty_pair.weight) / recipients_total_weight);
             if (payout > 0) {
-                accrued_payouts[royalty_pair.recipient] += payout;
-                distributed += payout;
-                payouts.push_back({royalty_pair.recipient, asset((int64_t) payout, total_fee.symbol)});
+                if (is_eligible_royalty_recipient(royalty_pair.recipient)) {
+                    accrued_payouts[royalty_pair.recipient] += payout;
+                    distributed += payout;
+                    payouts.push_back({royalty_pair.recipient, asset((int64_t) payout, total_fee.symbol)});
+                } else {
+                    accrued_payouts[collection_author] += payout;
+                    distributed += payout;
+                    author_fallback += payout;
+                }
             }
         }
         return payouts;

@@ -375,7 +375,7 @@ icon: https://atomicassets.io/image/logo256.png#108AEE3530F4EB368A4B0C28800894CF
 
 If the sale's listing price uses a different symbol than the sale's settlement symbol, the following delphioracle median price is used to calculate the exchange rate: {{intended_delphi_median}}.
 
-This delphioracle median price must have been reported to the delphioracle and must still be present in the delphioracle's datapoints table for the relevant delphi pair.
+The configured symbol pair must match an active delphi pair with quoted_precision <= 18, the delphioracle median price must be positive and present in the datapoints table with a timestamp within 600 seconds of the current block time and not in the future, and the calculated settlement price must be positive and below 2^62.
 
 {{buyer}} will be transferred the asset of the sale.
 
@@ -474,7 +474,7 @@ The auction with the ID {{auction_id}} is cancelled. The auction must not have a
 
 If the seller of this auction has already transferred the assets for this auction to the AtomicMarket account, the assets are transferred back.
 
-Exception: legacy bundle auctions (more than one asset) that have a bid but that nobody has claimed yet may also be cancelled - the bid is then refunded to the bidder's balance and the assets are returned to the seller.
+Exception: legacy bundle auctions (more than one asset) that have a bid but that nobody has claimed yet may also be cancelled: the bid is refunded to the bidder's balance and cleared on the auction row, and a follow-up no-bid cancelauct call returns custodied assets to the seller and erases the row.
 </div>
 
 <b>Clauses:</b>
@@ -510,7 +510,7 @@ If the auction has a previous bid, the previous bidder is refunded their bid int
 {{else}}The default marketplace facilitates this bid.
 {{/if}}
 
-If the auction is an unclaimed legacy bundle listing (more than one asset), no bid takes place. The auction is dissolved instead: an existing bid is refunded to its bidder, custodied assets are returned to the seller, and {{bidder}} is not charged anything.
+If the auction is an unclaimed legacy bundle listing (more than one asset), no bid takes place and {{bidder}} is not charged anything. If a previous bid exists with custodied assets, that bid is refunded and cleared while a follow-up no-bid cancelauct returns the assets to the seller; otherwise any custodied assets are returned to the seller and the auction is erased immediately.
 </div>
 
 <b>Clauses:</b>
@@ -536,7 +536,7 @@ The winner (highest bidder) of the auction with the ID {{auction_id}} claims the
 
 The assets won in the auction are transferred to the auction's winner.
 
-If the auction is a legacy bundle listing (more than one asset) and the seller has not claimed yet, the auction is dissolved instead: the winning bid is refunded to the bidder's balance and the assets are returned to the seller.
+If the auction is a legacy bundle listing (more than one asset) and the seller has not claimed yet, the auction is dissolved instead: the winning bid is refunded to the bidder's balance and cleared on the auction row, and a follow-up no-bid cancelauct call returns custodied assets to the seller.
 </div>
 
 <b>Clauses:</b>
@@ -562,7 +562,7 @@ The seller of the auction with the ID {{auction_id}} claims the final bid of the
 
 The marketplaces facilitating the auction creation and the final bid, the collection's royalty recipients (according to the collection's royalty split configuration, or the collection author if none exists), and the seller each get their share of the final bid added to their balances. The collection fee applied is the collection's fee at the time of this claim, regardless of whether it is higher or lower than when the auction was created.
 
-If the auction is a legacy bundle listing (more than one asset) and the winning bidder has not claimed yet, the auction is dissolved instead: the winning bid is refunded to the bidder's balance and the assets are returned to the seller.
+If the auction is a legacy bundle listing (more than one asset) and the winning bidder has not claimed yet, the auction is dissolved instead: the winning bid is refunded to the bidder's balance and cleared on the auction row, and a follow-up no-bid cancelauct call returns custodied assets to the seller.
 
 If the auction is a legacy bundle listing and the winning bidder has already claimed the assets, the seller is paid out, with the collection fee share going to the collection author in full (legacy bundles are not distributed through the royalty split configuration).
 </div>
@@ -899,7 +899,7 @@ The royalty split config of the collection {{collection_name}} is created or upd
 
 When a sale, auction or buyoffer of an asset belonging to {{collection_name}} settles, the collection fee share of the payment is divided between three categories, weighted {{split_founders}} (founders) : {{split_templates}} (templates) : {{split_attributes}} (attributes). Categories that have no payees for the settled asset are renormalized away, so the weights only need to be relative to each other.
 
-The founders category is distributed to the configured founders list, proportional to the configured weights.
+The founders category is distributed to the configured founders list, proportional to the configured weights. Non-author recipients must be registered via regroyrecv.
 
 The templates category is distributed according to the template royalties of the settled asset's template (see the settemplroy action).
 
@@ -955,7 +955,7 @@ icon: https://atomicassets.io/image/logo256.png#108AEE3530F4EB368A4B0C28800894CF
 <div class="description">
 The royalty recipients for the template {{template_id}} of the collection {{collection_name}} are created or updated.
 
-When an asset of this template settles, the templates category share of the collection fee is distributed to the configured recipients, proportional to their weights.
+When an asset of this template settles, the templates category share of the collection fee is distributed to the configured recipients, proportional to their weights. Non-author recipients must be registered via regroyrecv.
 
 The collection must have a royalty split config (see the setroyalconf action). The authorizing account pays for the RAM of the table entry.
 </div>
@@ -1005,7 +1005,7 @@ An attribute royalty rule for the collection {{collection_name}} is created or u
 
 The rule matches a settled asset when the asset has an attribute with the exact field {{field}}, the exact configured value and value type, read from the data source {{source}} (0 = merged attribute data; 1 = asset immutable data; 2 = asset mutable data; 3 = template immutable data; 4 = template mutable data).
 
-When one or more rules match a settled asset, the attributes category share of the collection fee is first divided between the matched rules proportional to their rule weights (this rule's weight is {{rule_weight}}), and each rule's share is then distributed to its configured recipients, proportional to their weights.
+When one or more rules match a settled asset, the attributes category share of the collection fee is first divided between the matched rules proportional to their rule weights (this rule's weight is {{rule_weight}}), and each rule's share is then distributed to its configured recipients, proportional to their weights. Non-author recipients must be registered via regroyrecv.
 
 If a rule for the exact same source, field and value already exists, its weight and recipients are updated instead of a new rule being created.
 
@@ -1107,7 +1107,7 @@ icon: https://atomicassets.io/image/logo256.png#108AEE3530F4EB368A4B0C28800894CF
 
 <b>Description:</b>
 <div class="description">
-{{seller}} fulfills the template buyoffer with the id {{buyoffer_id}}, selling the asset with the id {{asset_id}}, which must be of the buyoffer's template.
+{{seller}} fulfills the template buyoffer with the id {{buyoffer_id}}, selling the asset with the id {{asset_id}}, which must be of the buyoffer's template. {{seller}} must not be the buyer of the template buyoffer.
 
 If the price of the buyoffer differs from {{expected_price}}, the transaction fails.
 
@@ -1339,7 +1339,7 @@ icon: https://atomicassets.io/image/logo256.png#108AEE3530F4EB368A4B0C28800894CF
 
 <b>Description:</b>
 <div class="description">
-Logs the amount credited to the internal balance of {{collection_author}}, the author of the collection {{collection_name}}, during a royalty split settlement, consisting of integer rounding remainders and the shares of assets for which no royalty category had payees. Together with the logroyfound, logroytempl and logroyattr actions of the same settlement, the logged amounts sum up to exactly the collection fee. This action is only used for logging purposes and has no effect on any state.
+Logs the amount credited to the internal balance of {{collection_author}}, the author of the collection {{collection_name}}, during a royalty split settlement, consisting of integer rounding remainders, the shares of assets for which no royalty category had payees, and shares of unregistered non-author recipients without an existing balances row. Together with the logroyfound, logroytempl and logroyattr actions of the same settlement, the logged amounts sum up to exactly the collection fee. This action is only used for logging purposes and has no effect on any state.
 </div>
 
 <b>Clauses:</b>
@@ -1366,4 +1366,67 @@ Transfers the entire stored {{token_symbol}} balance of {{owner}} back to {{owne
 <b>Clauses:</b>
 <div class="clauses">
 This action may only be called with the permission of {{$action.account}}.
+</div>
+
+
+
+
+<h1 class="contract">deldelphi</h1>
+
+---
+spec_version: "0.2.0"
+title: Remove configured delphi symbol pair
+summary: 'Removes the delphi symbol pair for {{nowrap listing_symbol}} settled in {{nowrap settlement_symbol}}'
+icon: https://atomicassets.io/image/logo256.png#108AEE3530F4EB368A4B0C28800894CFBABF46534F48345BF6453090554C52D5
+---
+<b>Description:</b>
+<div class="description">
+Removes the configured symbol pair for {{listing_symbol}} settled in {{settlement_symbol}} from supported_symbol_pairs so oracle-priced sales using that pair cannot be created or settled.
+</div>
+
+<b>Clauses:</b>
+<div class="clauses">
+This action may only be called with the permission of {{$action.account}}.
+</div>
+
+
+
+
+<h1 class="contract">regroyrecv</h1>
+
+---
+spec_version: "0.2.0"
+title: Register royalty recipient
+summary: 'Registers {{nowrap owner}} to receive collection royalty split payouts'
+icon: https://atomicassets.io/image/logo256.png#108AEE3530F4EB368A4B0C28800894CFBABF46534F48345BF6453090554C52D5
+---
+<b>Description:</b>
+<div class="description">
+Registers {{owner}} in the royrecips table, billed to {{owner}}'s RAM, so collection authors can configure {{owner}} as a royalty split recipient.
+</div>
+
+<b>Clauses:</b>
+<div class="clauses">
+This action may only be called with the permission of {{owner}}.
+</div>
+
+
+
+
+<h1 class="contract">delroyrecv</h1>
+
+---
+spec_version: "0.2.0"
+title: Remove royalty recipient registration
+summary: 'Removes {{nowrap owner}} from the royalty recipient registry'
+icon: https://atomicassets.io/image/logo256.png#108AEE3530F4EB368A4B0C28800894CFBABF46534F48345BF6453090554C52D5
+---
+<b>Description:</b>
+<div class="description">
+Deletes {{owner}}'s row from the royrecips table and frees the RAM paid by {{owner}}.
+</div>
+
+<b>Clauses:</b>
+<div class="clauses">
+This action may only be called with the permission of {{owner}}.
 </div>

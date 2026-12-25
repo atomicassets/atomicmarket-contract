@@ -72,6 +72,10 @@ describe('atomicmarket end to end', () => {
 
         await atomicmarket.actions.addconftoken(['eosio.token', '8,WAX']).send(`${MARKET}@active`);
 
+        for (const recipient of ['founder1', 'founder2', 'temproy1', 'attrroy1']) {
+            await atomicmarket.actions.regroyrecv([recipient]).send(`${recipient}@active`);
+        }
+
         await mintTokens(token, 'WAX', 8, 1000000000, 10000, [buyer, renter, renter2]);
 
         // Collection with a 10% market fee, author also authorized

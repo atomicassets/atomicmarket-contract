@@ -9,6 +9,35 @@ summary line, then carries the sections that `RELEASING.md` defines, in that
 order; the entry is the editorial text of the version's GitHub Release. This
 project follows semantic versioning.
 
+## [2.2.0]
+
+Royalty recipient opt-in registration, delphioracle pair removal and settlement validation, template buyoffer self-fulfillment guard, and legacy bundle auction refund decoupling.
+
+### Upgrading
+
+| Asset | sha256 |
+| --- | --- |
+| `atomicmarket.wasm` | `` |
+| `atomicmarket.abi` | `` |
+
+- The ABI is additive against v2.1.0: nothing is removed and no existing struct changes shape. The published ABI is the legacy-compat build (`uint8[]`) at `eosio::abi/1.2`.
+- The final surface is 57 actions and 14 tables. Existing tables keep their layout, and the added table is `royrecips`.
+- Non-author accounts must call `regroyrecv(owner)` before a collection author can add them to a royalty configuration. At settlement, a configured non-author recipient that has neither a `royrecips` row nor an existing `balances` row falls back to the collection author's share so existing configurations stay settleable.
+- The deploy is a `setcode` plus `setabi`. On-chain state is preserved, and existing sales, auctions, buyoffers, and template buyoffers keep working.
+- `setversion` takes `2.2.0`.
+
+### Features
+
+- `regroyrecv(owner)` and `delroyrecv(owner)` manage opt-in royalty recipient registration in the owner-paid `royrecips` table under `require_auth(owner)`. Collection royalty configuration validates that every non-author recipient is registered, and settlement folds unregistered recipients without an existing `balances` row into the collection author's share while keeping `logroyfound`, `logroytempl`, `logroyattr`, and `logroydust` sums exact.
+- `deldelphi(listing_symbol, settlement_symbol)` removes a configured pair from `config.supported_symbol_pairs` under contract authority.
+
+### Bug fixes
+
+- Delphioracle settlement requires `intended_delphi_median > 0`, verifies that the matched datapoint timestamp is within 600 seconds of the current block time and not in the future, requires an active `delphioracle::pairs` row, uses signed arithmetic for the decimal-place exponent, and verifies that the calculated settlement amount is finite and within valid `asset` bounds.
+- `fulfilltbuyo` rejects fulfilling a template buyoffer when `seller == buyer`.
+- Legacy bundle auction dissolution refunds and clears `current_bidder` and `current_bid` without pushing an inline asset transfer to the seller in the same action; returning custodied assets to the seller completes through the permissionless no-bid `cancelauct` path.
+- `internal_payout_sale` validates maker and taker marketplace rows with `require_find`.
+
 ## [2.1.0]
 
 Safe in-place updates of a configured token's contract account through deposit freeze, per-account balance refund, and zero-balance verification.
