@@ -17,8 +17,8 @@ Royalty recipient opt-in registration, delphioracle pair removal and settlement 
 
 | Asset | sha256 |
 | --- | --- |
-| `atomicmarket.wasm` | `` |
-| `atomicmarket.abi` | `` |
+| `atomicmarket.wasm` | `245e20be0e0cf5f505810447434da36b7b72200e8af72a3b3e570dcfe98a9e9e` |
+| `atomicmarket.abi` | `d0f3f0576db98815d816389472ed94410fc24a3c9c36967243d31067365e6d0d` |
 
 - The ABI is additive against v2.1.0: nothing is removed and no existing struct changes shape. The published ABI is the legacy-compat build (`uint8[]`) at `eosio::abi/1.2`.
 - The final surface is 57 actions and 14 tables. Existing tables keep their layout, and the added table is `royrecips`.
