@@ -14,8 +14,8 @@ Delphioracle pair removal and settlement validation, template buyoffer self-fulf
 
 | Asset | sha256 |
 | --- | --- |
-| `atomicmarket.wasm` | `` |
-| `atomicmarket.abi` | `` |
+| `atomicmarket.wasm` | `879f3487949ba4641f07fd2ff64be9aca7fd0a005e7272f31470c21d5c3c3986` |
+| `atomicmarket.abi` | `1f3120b3f7e4c7884b26b87f220c5738237450d93bc6e5ce4058dbaa81907285` |
 
 - The wasm sha256 equals the on-chain code hash, so `get_code_hash` confirms which bytes are running. The attached `SHA256SUMS` carries the same two values.
 - The ABI is additive against `v1.3.4`: nothing is removed and no existing struct changes shape. The published ABI is the legacy-compat build (`uint8[]`) at `eosio::abi/1.2`.
