@@ -20,7 +20,7 @@ AtomicMarket is a marketplace to sell and auction [AtomicAssets](https://github.
 
 - **Royalty splits**
 
-	On top of the collection fee, collection authors can configure how that fee is distributed: globally weighted founder accounts, per-template recipient lists, and attribute-matching rules (e.g. `rarity = legendary`), each with their own weights. The collection fee applied at settlement is always the fee at execution time, so author fee changes, discounts *and* increases, take effect immediately on all existing listings.
+	On top of the collection fee, collection authors can configure how that fee is distributed: globally weighted founder accounts, per-template recipient lists, and attribute-matching rules (e.g. `rarity = legendary`), each with their own weights. Non-author recipients opt in to receiving royalty splits with `regroyrecv` (register royalty recipient) and opt out with `delroyrecv` (delete royalty recipient). The collection fee applied at settlement is always the fee at execution time, so author fee changes, discounts *and* increases, take effect immediately on all existing listings.
 
 - **Single-asset listings**
 
@@ -32,7 +32,7 @@ AtomicMarket is a marketplace to sell and auction [AtomicAssets](https://github.
 
 - **Delphioracle Sales**
 
-	On top of normal sales for standard tokens, the AtomicMarket contract can also use the [delphioracle](https://github.com/eostitan/delphioracle) to allow selling assets for any symbol which is then converted into an on-chain token at the time of purchase. An example would be listing an NFT for USD, which is then paid in WAX tokens at the exchange rate at the time of the pruchase.
+	On top of normal sales for standard tokens, the AtomicMarket contract can also use the [delphioracle](https://github.com/eostitan/delphioracle) to allow selling assets for any symbol which is then converted into an on-chain token at the time of purchase. An example would be listing an NFT for USD, which is then paid in WAX tokens at the exchange rate at the time of the purchase. Contract administration includes `adddelphi` to configure a pair and `deldelphi` (delete delphioracle pair) to remove one.
 	
 - **Decentralized fee structure**
 

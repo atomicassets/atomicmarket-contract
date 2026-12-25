@@ -18,6 +18,7 @@ using namespace eosio;
 using namespace atomicdata;
 
 static constexpr name DEFAULT_MARKETPLACE_CREATOR = name("fees.atomic");
+static constexpr uint32_t MAX_DELPHI_DATAPOINT_AGE_SECONDS = 600;
 
 // External eosio.token table layouts read by updconftoken. Kept outside the
 // CONTRACT class so CDT abigen does not emit them as tables of atomicmarket.
@@ -117,6 +118,11 @@ public:
         symbol settlement_symbol
     );
 
+    ACTION deldelphi(
+        symbol listing_symbol,
+        symbol settlement_symbol
+    );
+
     ACTION setmarketfee(
         double maker_market_fee,
         double taker_market_fee
@@ -180,6 +186,14 @@ public:
         where funds are paid out, so only the collection's highest authority may change
         them. The author pays for the RAM.
     */
+
+    ACTION regroyrecv(
+        name owner
+    );
+
+    ACTION delroyrecv(
+        name owner
+    );
 
     ACTION setroyalconf(
         name collection_name,
@@ -509,6 +523,15 @@ private:
         double market_fee;
     };
 
+    // Opt-in registry of royalty split recipients - scope: get_self(), RAM paid by owner
+    TABLE royrecips_s {
+        name owner;
+
+        uint64_t primary_key() const { return owner.value; }
+    };
+
+    typedef multi_index <name("royrecips"), royrecips_s> royrecips_t;
+
     // Per-collection royalty split config - scope: get_self()
     TABLE royaltyconf_s {
         name          collection;
@@ -707,6 +730,7 @@ private:
         action dispatch wastes CPU.
     */
 
+    royrecips_t   get_royrecips() { return royrecips_t(get_self(), get_self().value); }
     royaltyconf_t get_royaltyconf() { return royaltyconf_t(get_self(), get_self().value); }
     royaltytemp_t get_royaltytemp(name collection_name) { return royaltytemp_t(get_self(), collection_name.value); }
     royaltyattr_t get_royaltyattr(name collection_name) { return royaltyattr_t(get_self(), collection_name.value); }
@@ -746,7 +770,7 @@ private:
 
     name require_collection_author(name collection_name);
 
-    void validate_royalty_recipients(const ROYALTYPAIR_V &recipients);
+    void validate_royalty_recipients(const ROYALTYPAIR_V &recipients, name collection_author);
 
 
     name get_collection_and_check_assets(name owner, const vector <uint64_t> &asset_ids);
