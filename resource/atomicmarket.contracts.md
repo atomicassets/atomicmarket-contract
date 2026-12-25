@@ -283,7 +283,7 @@ icon: https://atomicassets.io/image/logo256.png#108AEE3530F4EB368A4B0C28800894CF
 
 If the sale's listing price uses a different symbol than the sale's settlement symbol, the following delphioracle median price is used to calculate the exchange rate: {{intended_delphi_median}}.
 
-This delphioracle median price must have been reported to the delphioracle and must still be present in the delphioracle's datapoints table for the relevant delphi pair.
+The configured symbol pair must match an active delphi pair with quoted_precision <= 18, the delphioracle median price must be positive and present in the datapoints table with a timestamp within 600 seconds of the current block time and not in the future, and the calculated settlement price must be positive and below 2^62.
 
 {{buyer}} will be transferred the assets of the sale.
 
@@ -739,6 +739,27 @@ icon: https://atomicassets.io/image/logo256.png#108AEE3530F4EB368A4B0C28800894CF
 <b>Description:</b>
 <div class="description">
 Transfers the entire stored {{token_symbol}} balance of {{owner}} back to {{owner}} on the currently configured token contract using the standard withdrawal memo.
+</div>
+
+<b>Clauses:</b>
+<div class="clauses">
+This action may only be called with the permission of {{$action.account}}.
+</div>
+
+
+
+
+<h1 class="contract">deldelphi</h1>
+
+---
+spec_version: "0.2.0"
+title: Remove configured delphi symbol pair
+summary: 'Removes the delphi symbol pair for {{nowrap listing_symbol}} settled in {{nowrap settlement_symbol}}'
+icon: https://atomicassets.io/image/logo256.png#108AEE3530F4EB368A4B0C28800894CFBABF46534F48345BF6453090554C52D5
+---
+<b>Description:</b>
+<div class="description">
+Removes the configured symbol pair for {{listing_symbol}} settled in {{settlement_symbol}} from supported_symbol_pairs so oracle-priced sales using that pair cannot be created or settled.
 </div>
 
 <b>Clauses:</b>

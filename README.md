@@ -26,7 +26,7 @@ AtomicMarket is a marketplace to sell and auction [AtomicAssets](https://github.
 
 - **Delphioracle Sales**
 
-	On top of normal sales for standard tokens, the AtomicMarket contract can also use the [delphioracle](https://github.com/eostitan/delphioracle) to allow selling assets for any symbol which is then converted into an on-chain token at the time of purchase. An example would be listing an NFT for USD, which is then paid in WAX tokens at the exchange rate at the time of the pruchase.
+	On top of normal sales for standard tokens, the AtomicMarket contract can also use the [delphioracle](https://github.com/eostitan/delphioracle) to allow selling assets for any symbol which is then converted into an on-chain token at the time of purchase. An example would be listing an NFT for USD, which is then paid in WAX tokens at the exchange rate at the time of the purchase. Contract administration includes `adddelphi` to configure a pair and `deldelphi` (delete delphioracle pair) to remove one.
 	
 - **Decentralized fee structure**
 

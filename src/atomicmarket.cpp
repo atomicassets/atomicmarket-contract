@@ -248,6 +248,38 @@ ACTION atomicmarket::adddelphi(
 
 
 /**
+* Removes a configured delphi symbol pair (delete delphi pair)
+*
+* @required_auth The contract itself
+*/
+ACTION atomicmarket::deldelphi(
+    symbol listing_symbol,
+    symbol settlement_symbol
+) {
+    require_auth(get_self());
+
+    check(listing_symbol.is_valid(), "Invalid type listing_symbol");
+    check(settlement_symbol.is_valid(), "Invalid type settlement_symbol");
+
+    config_s current_config = config.get();
+
+    auto pair_itr = std::find_if(
+        current_config.supported_symbol_pairs.begin(),
+        current_config.supported_symbol_pairs.end(),
+        [&](const SYMBOLPAIR &symbol_pair) {
+            return symbol_pair.listing_symbol == listing_symbol &&
+                   symbol_pair.settlement_symbol == settlement_symbol;
+        }
+    );
+    check(pair_itr != current_config.supported_symbol_pairs.end(),
+        "No symbol pair with the specified listing - settlement symbol combination exists");
+
+    current_config.supported_symbol_pairs.erase(pair_itr);
+    config.set(current_config, get_self());
+}
+
+
+/**
 * Sets the maker and taker market fee
 * 
 * @required_auth The contract itself
@@ -729,42 +761,54 @@ ACTION atomicmarket::purchasesale(
         sale_price = sale_itr->listing_price;
 
     } else {
+        check(intended_delphi_median > 0, "The intended delphi median must be positive");
+
         SYMBOLPAIR symbol_pair = require_get_symbol_pair(sale_itr->listing_price.symbol, sale_itr->settlement_symbol);
 
         delphioracle::datapoints_t datapoints = delphioracle::get_datapoints(symbol_pair.delphi_pair_name);
 
+        time_point now = current_time_point();
         bool found_point_with_median = false;
         for (auto itr = datapoints.begin(); itr != datapoints.end(); itr++) {
-            if (itr->median == intended_delphi_median) {
+            if (itr->median == intended_delphi_median &&
+                itr->timestamp <= now &&
+                itr->timestamp >= now - eosio::seconds(MAX_DELPHI_DATAPOINT_AGE_SECONDS)) {
                 found_point_with_median = true;
                 break;
             }
         }
         check(found_point_with_median,
-            "No datapoint with the intended median was found. You likely took too long to confirm your transaction");
+            "No datapoint with the intended median was found within the allowed age window. You likely took too long to confirm your transaction");
 
 
         //Using the price denoted in the listing symbol and the median price provided by the delphioracle,
         //the final price in the settlement token is calculated
-        auto pair_itr = delphioracle::pairs.find(symbol_pair.delphi_pair_name.value);
+        auto pair_itr = delphioracle::pairs.require_find(symbol_pair.delphi_pair_name.value,
+            "The configured delphi oracle pair does not exist");
+        check(pair_itr->active, "The configured delphi oracle pair is not active");
+        check(pair_itr->quoted_precision <= 18,
+            "The configured delphi oracle pair has an invalid quoted_precision");
 
-        uint64_t settlement_price_amount;
+        double computed_amount;
 
         if (!symbol_pair.invert_delphi_pair) {
             //Normal
-            settlement_price_amount = (double) sale_itr->listing_price.amount / (double) intended_delphi_median * pow(
-                10, pair_itr->quoted_precision + sale_itr->settlement_symbol.precision() -
-                    sale_itr->listing_price.symbol.precision()
+            computed_amount = (double) sale_itr->listing_price.amount / (double) intended_delphi_median * pow(
+                10, (int64_t) pair_itr->quoted_precision + (int64_t) sale_itr->settlement_symbol.precision() -
+                    (int64_t) sale_itr->listing_price.symbol.precision()
             );
         } else {
             //Inverted
-            settlement_price_amount = (double) sale_itr->listing_price.amount * (double) intended_delphi_median * pow(
-                10, -pair_itr->quoted_precision + sale_itr->settlement_symbol.precision() -
-                    sale_itr->listing_price.symbol.precision()
+            computed_amount = (double) sale_itr->listing_price.amount * (double) intended_delphi_median * pow(
+                10, -(int64_t) pair_itr->quoted_precision + (int64_t) sale_itr->settlement_symbol.precision() -
+                    (int64_t) sale_itr->listing_price.symbol.precision()
             );
         }
 
-        sale_price = asset(settlement_price_amount, sale_itr->settlement_symbol);
+        check(isfinite(computed_amount) && computed_amount >= 1.0 && computed_amount < (double) asset::max_amount,
+            "Calculated settlement price is out of range");
+
+        sale_price = asset((int64_t) computed_amount, sale_itr->settlement_symbol);
 
     }
 
@@ -1437,6 +1481,8 @@ ACTION atomicmarket::fulfilltbuyo(
     // Ensure the person selling authorized the transaction
     require_auth(seller);
 
+    check(seller != buyoffer_itr->buyer, "You can't fulfill your own template buyoffer");
+
     // Verify the seller is offering an asset of the correct template
     auto seller_assets = atomicassets::get_assets(seller);
     auto asset_itr = seller_assets.require_find(asset_id, "The seller must own the asset sold");
@@ -2006,14 +2052,16 @@ void atomicmarket::internal_payout_sale(
     vector <FEE_PAYOUT> fee_payouts = {};
 
     // Maker market fee
-    auto maker_itr = marketplaces.find(maker_marketplace.value);
+    auto maker_itr = marketplaces.require_find(maker_marketplace.value,
+        "The maker marketplace does not exist");
     fee_payouts.push_back({
         .recipient = maker_itr->creator,
         .amount = (uint64_t)(current_config.maker_market_fee * (double) quantity.amount)
     });
 
     // Taker market fee
-    auto taker_itr = marketplaces.find(taker_marketplace.value);
+    auto taker_itr = marketplaces.require_find(taker_marketplace.value,
+        "The taker marketplace does not exist");
     fee_payouts.push_back({
         .recipient = taker_itr->creator,
         .amount = (uint64_t)(current_config.taker_market_fee * (double) quantity.amount)
@@ -2064,6 +2112,8 @@ void atomicmarket::internal_payout_sale(
 
         seller_cut_quantity -= fee_payout_quantity;
     }
+
+    check(seller_cut_quantity.amount > 0, "Total fees leave no payout for the seller");
 
     // Payout seller
     internal_add_balance(

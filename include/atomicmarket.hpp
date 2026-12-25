@@ -11,6 +11,7 @@ using namespace std;
 using namespace eosio;
 
 static constexpr name DEFAULT_MARKETPLACE_CREATOR = name("fees.atomic");
+static constexpr uint32_t MAX_DELPHI_DATAPOINT_AGE_SECONDS = 600;
 
 // External eosio.token table layouts read by updconftoken. Kept outside the
 // CONTRACT class so CDT abigen does not emit them as tables of atomicmarket.
@@ -81,6 +82,11 @@ public:
     ACTION adddelphi(
         name delphi_pair_name,
         bool invert_delphi_pair,
+        symbol listing_symbol,
+        symbol settlement_symbol
+    );
+
+    ACTION deldelphi(
         symbol listing_symbol,
         symbol settlement_symbol
     );
@@ -616,7 +622,7 @@ void apply(uint64_t receiver, uint64_t code, uint64_t action) {
             EOSIO_DISPATCH_HELPER(atomicmarket, \
             (lognewbuyo)(logsalestart)(logauctstart) \
             (createtbuyo)(canceltbuyo)(fulfilltbuyo) \
-            (setdefmktcr)(migratebal)(updconftoken)(refundbal)(freezetoken))
+            (setdefmktcr)(migratebal)(updconftoken)(refundbal)(freezetoken)(deldelphi))
         }
     } else if (code == atomicassets::ATOMICASSETS_ACCOUNT.value && action == name("transfer").value) {
         eosio::execute_action(name(receiver), name(code), &atomicmarket::receive_asset_transfer);

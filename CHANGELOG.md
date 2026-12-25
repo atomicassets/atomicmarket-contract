@@ -6,6 +6,33 @@ Entry headings keep the `## [X.Y.Z]` form. Each entry opens with a summary
 line, then carries the sections defined in `RELEASING.md` on `main`, in that
 order.
 
+## [1.3.5]
+
+Delphioracle pair removal and settlement validation, template buyoffer self-fulfillment guard, marketplace lookup validation, and positive seller payout enforcement.
+
+### Upgrading
+
+| Asset | sha256 |
+| --- | --- |
+| `atomicmarket.wasm` | `` |
+| `atomicmarket.abi` | `` |
+
+- The wasm sha256 equals the on-chain code hash, so `get_code_hash` confirms which bytes are running. The attached `SHA256SUMS` carries the same two values.
+- The ABI is additive against `v1.3.4`: nothing is removed and no existing struct changes shape. The published ABI is the legacy-compat build (`uint8[]`) at `eosio::abi/1.2`.
+- The final surface is 45 actions and 10 tables. No tables are added or modified.
+- The deploy is a `setcode` plus `setabi`. On-chain state is preserved, and existing sales, auctions, buyoffers, and template buyoffers keep working.
+- `setversion` takes `1.3.5`.
+
+### Features
+
+- `deldelphi(listing_symbol, settlement_symbol)` removes a configured pair from `config.supported_symbol_pairs` under contract authority.
+
+### Bug fixes
+
+- Delphioracle settlement requires `intended_delphi_median > 0`, verifies that the matched datapoint timestamp is within 600 seconds of the current block time and not in the future, requires an active `delphioracle::pairs` row, uses signed arithmetic for the decimal-place exponent, and verifies that the calculated settlement amount is finite and within valid `asset` bounds.
+- `fulfilltbuyo` rejects fulfilling a template buyoffer when `seller == buyer`.
+- `internal_payout_sale` validates maker and taker marketplace rows with `require_find` and enforces a positive seller payout (`seller_cut_quantity.amount > 0`).
+
 ## [1.3.4]
 
 Safe in-place updates of a configured token's contract account through deposit freeze, per-account balance refund, and zero-balance verification, plus a self-migration guard on `migratebal`.
