@@ -9,6 +9,20 @@ summary line, then carries the sections that `RELEASING.md` defines, in that
 order; the entry is the editorial text of the version's GitHub Release. This
 project follows semantic versioning.
 
+## [2.2.1]
+
+Author-first royalty recipient configuration with same-symbol settlement RAM protection.
+
+### Upgrading
+
+- The ABI action and table schemas are unchanged from v2.2.0 (57 actions and 14 tables). Ricardian contract text updates change the `atomicmarket.abi` sha256.
+- The deploy is a `setcode` plus `setabi`. On-chain state is preserved, and existing sales, auctions, buyoffers, template buyoffers, and `royrecips` registrations keep working.
+- `setversion` takes `2.2.1`.
+
+### Other changes
+
+- Allow collection authors to configure non-author royalty recipients in `setroyalconf`, `settemplroy`, and `setattrroy` before those accounts call `regroyrecv`. Settlement enforces zero contract-paid RAM growth for unregistered recipients by requiring either a `royrecips` row or an existing `balances` entry for the settlement token symbol, routing ineligible shares to the collection author via `logroydust`.
+
 ## [2.2.0]
 
 Royalty recipient opt-in registration, delphioracle pair removal and settlement validation, template buyoffer self-fulfillment guard, and legacy bundle auction refund decoupling.

@@ -152,28 +152,98 @@ describe('atomicmarket security hardening (v2.2.0)', () => {
             expect(marketTables.royrecips()).toEqual([{ owner: 'recip1' }]);
         });
 
-        test('royalty configuration rejects unregistered non-author recipients and allows collection author', async () => {
-            await expect(
-                atomicmarket.actions.setroyalconf([
-                    COL, [{ recipient: 'stranger', weight: 1 }], 0, 1, 0, 0,
-                ]).send('author@active')
-            ).rejects.toThrow(/Royalty recipient is not registered - stranger/);
-
+        test('authors can configure unregistered non-author recipients first, and payouts activate once the recipient calls regroyrecv', async () => {
+            // Author configures stranger across founders, template, and attribute rules without prior regroyrecv.
             await atomicmarket.actions.setroyalconf([
-                COL, [{ recipient: 'author', weight: 1 }], 0, 1, 1, 1,
+                COL, [{ recipient: 'stranger', weight: 1 }], 0, 1, 1, 1,
+            ]).send('author@active');
+            await atomicmarket.actions.settemplroy([
+                COL, 1, [{ recipient: 'stranger', weight: 1 }],
+            ]).send('author@active');
+            await atomicmarket.actions.setattrroy([
+                COL, 0, 'name', ['string', 'Item'], 1, [{ recipient: 'stranger', weight: 1 }],
             ]).send('author@active');
 
-            await expect(
-                atomicmarket.actions.settemplroy([
-                    COL, 1, [{ recipient: 'stranger', weight: 1 }],
-                ]).send('author@active')
-            ).rejects.toThrow(/Royalty recipient is not registered - stranger/);
+            // First sale settles before stranger opts in: zero balance row allocated for stranger, full fee routes to author.
+            await atomicmarket.actions.announcesale(['seller', [ASSET1], WAX(10), '8,WAX', '']).send('seller@active');
+            await atomicassets.actions.createoffer(['seller', MARKET, [ASSET1], [], 'sale']).send('seller@active');
+            await deposit('buyer', 10);
+            await atomicmarket.actions.purchasesale(['buyer', 1, 0, '']).send('buyer@active');
 
-            await expect(
-                atomicmarket.actions.setattrroy([
-                    COL, 0, 'name', ['string', 'Item'], 1, [{ recipient: 'stranger', weight: 1 }],
-                ]).send('author@active')
-            ).rejects.toThrow(/Royalty recipient is not registered - stranger/);
+            expect(balanceOf('stranger')).toBeNull();
+            expect(balanceOf('author')).toEqual([WAX(1)]);
+            const firstLogs = sumRoyaltyLogUnits();
+            expect(firstLogs.byAction.logroyfound).toBe(0n);
+            expect(firstLogs.byAction.logroytempl).toBe(0n);
+            expect(firstLogs.byAction.logroyattr).toBe(0n);
+            expect(firstLogs.byAction.logroydust).toBe(100000000n);
+            expect(firstLogs.total).toBe(100000000n);
+
+            // Stranger accepts payouts via regroyrecv; next settlement pays stranger with no second author action.
+            await atomicmarket.actions.regroyrecv(['stranger']).send('stranger@active');
+            await atomicmarket.actions.announcesale(['buyer', [ASSET1], WAX(10), '8,WAX', '']).send('buyer@active');
+            await atomicassets.actions.createoffer(['buyer', MARKET, [ASSET1], [], 'sale']).send('buyer@active');
+            await deposit('seller', 10);
+            await atomicmarket.actions.purchasesale(['seller', 2, 0, '']).send('seller@active');
+
+            // 10% fee = 100000000 split 3 ways (33333333 * 3 = 99999999 to stranger, 1 dust to author).
+            expect(balanceOf('stranger')).toEqual(['0.99999999 WAX']);
+            expect(balanceOf('author')).toEqual(['1.00000001 WAX']);
+            const afterLogs = sumRoyaltyLogUnits();
+            expect(afterLogs.byAction.logroyfound).toBe(33333333n);
+            expect(afterLogs.byAction.logroytempl).toBe(33333333n);
+            expect(afterLogs.byAction.logroyattr).toBe(33333333n);
+            expect(afterLogs.byAction.logroydust).toBe(1n);
+            expect(afterLogs.total).toBe(100000000n);
+        });
+
+        test('collection author receives configured split via logroyfound without regroyrecv', async () => {
+            await atomicmarket.actions.setroyalconf([
+                COL, [{ recipient: 'author', weight: 1 }], 0, 1, 0, 0,
+            ]).send('author@active');
+
+            await atomicmarket.actions.announcesale(['seller', [ASSET1], WAX(10), '8,WAX', '']).send('seller@active');
+            await atomicassets.actions.createoffer(['seller', MARKET, [ASSET1], [], 'sale']).send('seller@active');
+            await deposit('buyer', 10);
+            await atomicmarket.actions.purchasesale(['buyer', 1, 0, '']).send('buyer@active');
+
+            expect(balanceOf('author')).toEqual([WAX(1)]);
+            const { total, byAction } = sumRoyaltyLogUnits();
+            expect(byAction.logroyfound).toBe(100000000n);
+            expect(byAction.logroydust).toBe(0n);
+            expect(total).toBe(100000000n);
+        });
+
+        test('unregistered recipient with same-symbol balance receives payout, while different-symbol balance falls back to author', async () => {
+            // Configure a second supported token (USDC) and give recip2 a USDC balance only.
+            await mintTokens(token, 'USDC', 4, 1_000_000, 10, [recip2]);
+            await atomicmarket.actions.addconftoken(['eosio.token', '4,USDC']).send(`${MARKET}@active`);
+            await token.actions.transfer(['recip2', MARKET, '1.0000 USDC', 'deposit']).send('recip2@active');
+
+            // Give recip1 an existing WAX balance directly without ever calling regroyrecv.
+            await token.actions.transfer(['buyer', 'recip1', WAX(2), '']).send('buyer@active');
+            await deposit('recip1', 1);
+
+            await atomicmarket.actions.setroyalconf([
+                COL,
+                [{ recipient: 'recip1', weight: 1 }, { recipient: 'recip2', weight: 1 }],
+                0, 1, 0, 0,
+            ]).send('author@active');
+
+            await atomicmarket.actions.announcesale(['seller', [ASSET1], WAX(10), '8,WAX', '']).send('seller@active');
+            await atomicassets.actions.createoffer(['seller', MARKET, [ASSET1], [], 'sale']).send('seller@active');
+            await deposit('buyer', 10);
+            await atomicmarket.actions.purchasesale(['buyer', 1, 0, '']).send('buyer@active');
+
+            // recip1 already holds WAX -> receives 0.5 WAX via logroyfound (0 contract RAM delta).
+            // recip2 holds only USDC -> WAX share falls back to author via logroydust (no WAX entry appended).
+            expect(balanceOf('recip1')).toEqual(['1.50000000 WAX']);
+            expect(balanceOf('recip2')).toEqual(['1.0000 USDC']);
+            expect(balanceOf('author')).toEqual(['0.50000000 WAX']);
+            const { total, byAction } = sumRoyaltyLogUnits();
+            expect(byAction.logroyfound).toBe(50000000n);
+            expect(byAction.logroydust).toBe(50000000n);
+            expect(total).toBe(100000000n);
         });
 
         test('unregistered founder, template, and attribute recipients fold into author fallback with exact log conservation', async () => {

@@ -703,7 +703,7 @@ ACTION atomicmarket::setroyalconf(
         "At least one of the category split weights must be greater than 0");
 
     if (split_founders > 0) {
-        validate_royalty_recipients(founders, ram_payer);
+        validate_royalty_recipients(founders);
     } else {
         check(founders.size() == 0, "founders must be empty when split_founders is 0");
     }
@@ -795,7 +795,7 @@ ACTION atomicmarket::settemplroy(
     collection_templates.require_find((uint64_t) template_id,
         "No template with this id exists within the specified collection");
 
-    validate_royalty_recipients(recipients, ram_payer);
+    validate_royalty_recipients(recipients);
 
     auto royaltytemp = get_royaltytemp(collection_name);
     auto template_royalty_itr = royaltytemp.find((uint64_t) template_id);
@@ -878,7 +878,7 @@ ACTION atomicmarket::setattrroy(
 
     check(rule_weight > 0, "rule_weight must be greater than 0");
 
-    validate_royalty_recipients(recipients, ram_payer);
+    validate_royalty_recipients(recipients);
 
     checksum256 lookup_hash = hash_attribute_royalty(source, field, value);
 
@@ -2505,21 +2505,18 @@ name atomicmarket::require_collection_author(name collection_name) {
 
 /**
 * Checks that a royalty recipients list is valid: non-empty, bounded, no duplicate recipients,
-* every recipient is an existing account registered in royrecips (or the collection author),
-* and every weight is positive
+* every recipient is an existing account, and every weight is positive.
+* Non-author eligibility (royrecips or existing balances row) is enforced at settlement so
+* authors can configure splits before recipients accept payouts via regroyrecv.
 */
-void atomicmarket::validate_royalty_recipients(const ROYALTYPAIR_V &recipients, name collection_author) {
+void atomicmarket::validate_royalty_recipients(const ROYALTYPAIR_V &recipients) {
     check(recipients.size() > 0, "The recipients list must not be empty");
     check(recipients.size() <= 64, "The recipients list can hold 64 entries max");
 
-    auto royrecips = get_royrecips();
     for (size_t i = 0; i < recipients.size(); i++) {
         check(recipients[i].weight > 0, "Recipient weights must be greater than 0");
         check(is_account(recipients[i].recipient),
             ("At least one recipient is not a valid account - " + recipients[i].recipient.to_string()).c_str());
-        check(recipients[i].recipient == collection_author ||
-                  royrecips.find(recipients[i].recipient.value) != royrecips.end(),
-            ("Royalty recipient is not registered - " + recipients[i].recipient.to_string()).c_str());
 
         for (size_t j = i + 1; j < recipients.size(); j++) {
             check(recipients[j].recipient != recipients[i].recipient,
@@ -2954,14 +2951,26 @@ void atomicmarket::distribute_collection_fee(
     auto royrecips = get_royrecips();
     auto balances = get_balances();
     auto is_eligible_royalty_recipient = [&](name recipient) -> bool {
-        return recipient == collection_author ||
-               royrecips.find(recipient.value) != royrecips.end() ||
-               balances.find(recipient.value) != balances.end();
+        if (recipient == collection_author || royrecips.find(recipient.value) != royrecips.end()) {
+            return true;
+        }
+        auto balance_itr = balances.find(recipient.value);
+        if (balance_itr == balances.end()) {
+            return false;
+        }
+        // Require the existing balances row to already hold total_fee.symbol so settlement
+        // never appends a contract-paid vector element for an unconsenting account.
+        for (const asset &token : balance_itr->quantities) {
+            if (token.symbol == total_fee.symbol) {
+                return true;
+            }
+        }
+        return false;
     };
 
     // Splits amount across recipients proportional to weights and returns log payouts.
-    // Ineligible recipients (not author, not in royrecips, and no existing balances row)
-    // fold into author_fallback so settlement never allocates contract-paid balance rows.
+    // Ineligible recipients (not author, not in royrecips, and no existing balance entry for
+    // total_fee.symbol) fold into author_fallback so settlement allocates zero contract RAM.
     auto distribute_to_recipients = [&](const ROYALTYPAIR_V &recipients, uint64_t amount) -> ROYALTYPAYOUT_V {
         ROYALTYPAYOUT_V payouts = {};
         if (amount == 0) {
