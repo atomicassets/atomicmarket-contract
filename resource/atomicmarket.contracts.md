@@ -899,7 +899,7 @@ The royalty split config of the collection {{collection_name}} is created or upd
 
 When a sale, auction or buyoffer of an asset belonging to {{collection_name}} settles, the collection fee share of the payment is divided between three categories, weighted {{split_founders}} (founders) : {{split_templates}} (templates) : {{split_attributes}} (attributes). Categories that have no payees for the settled asset are renormalized away, so the weights only need to be relative to each other.
 
-The founders category is distributed to the configured founders list, proportional to the configured weights. Non-author recipients must be registered via regroyrecv.
+The founders category is distributed to the configured founders list, proportional to the configured weights. Non-author recipients without an existing balances entry for the settlement token must opt in via regroyrecv to receive payouts; until then, they still count as configured payees for category weighting and their shares fall back to the collection author at settlement.
 
 The templates category is distributed according to the template royalties of the settled asset's template (see the settemplroy action).
 
@@ -955,7 +955,7 @@ icon: https://atomicassets.io/image/logo256.png#108AEE3530F4EB368A4B0C28800894CF
 <div class="description">
 The royalty recipients for the template {{template_id}} of the collection {{collection_name}} are created or updated.
 
-When an asset of this template settles, the templates category share of the collection fee is distributed to the configured recipients, proportional to their weights. Non-author recipients must be registered via regroyrecv.
+When an asset of this template settles, the templates category share of the collection fee is distributed to the configured recipients, proportional to their weights. Non-author recipients without an existing balances entry for the settlement token must opt in via regroyrecv to receive payouts; until then, they still count as configured payees for category weighting and their shares fall back to the collection author at settlement.
 
 The collection must have a royalty split config (see the setroyalconf action). The authorizing account pays for the RAM of the table entry.
 </div>
@@ -1005,7 +1005,7 @@ An attribute royalty rule for the collection {{collection_name}} is created or u
 
 The rule matches a settled asset when the asset has an attribute with the exact field {{field}}, the exact configured value and value type, read from the data source {{source}} (0 = merged attribute data; 1 = asset immutable data; 2 = asset mutable data; 3 = template immutable data; 4 = template mutable data).
 
-When one or more rules match a settled asset, the attributes category share of the collection fee is first divided between the matched rules proportional to their rule weights (this rule's weight is {{rule_weight}}), and each rule's share is then distributed to its configured recipients, proportional to their weights. Non-author recipients must be registered via regroyrecv.
+When one or more rules match a settled asset, the attributes category share of the collection fee is first divided between the matched rules proportional to their rule weights (this rule's weight is {{rule_weight}}), and each rule's share is then distributed to its configured recipients, proportional to their weights. Non-author recipients without an existing balances entry for the settlement token must opt in via regroyrecv to receive payouts; until then, they still count as configured payees for category weighting and their shares fall back to the collection author at settlement.
 
 If a rule for the exact same source, field and value already exists, its weight and recipients are updated instead of a new rule being created.
 
@@ -1339,7 +1339,7 @@ icon: https://atomicassets.io/image/logo256.png#108AEE3530F4EB368A4B0C28800894CF
 
 <b>Description:</b>
 <div class="description">
-Logs the amount credited to the internal balance of {{collection_author}}, the author of the collection {{collection_name}}, during a royalty split settlement, consisting of integer rounding remainders, the shares of assets for which no royalty category had payees, and shares of unregistered non-author recipients without an existing balances row. Together with the logroyfound, logroytempl and logroyattr actions of the same settlement, the logged amounts sum up to exactly the collection fee. This action is only used for logging purposes and has no effect on any state.
+Logs the amount credited to the internal balance of {{collection_author}}, the author of the collection {{collection_name}}, during a royalty split settlement, consisting of integer rounding remainders, the shares of assets for which no royalty category had payees, and shares of unregistered non-author recipients without an existing balances entry for the settlement token. Together with the logroyfound, logroytempl and logroyattr actions of the same settlement, the logged amounts sum up to exactly the collection fee. This action is only used for logging purposes and has no effect on any state.
 </div>
 
 <b>Clauses:</b>
@@ -1402,7 +1402,7 @@ icon: https://atomicassets.io/image/logo256.png#108AEE3530F4EB368A4B0C28800894CF
 ---
 <b>Description:</b>
 <div class="description">
-Registers {{owner}} in the royrecips table, billed to {{owner}}'s RAM, so collection authors can configure {{owner}} as a royalty split recipient.
+Registers {{owner}} in the royrecips table, billed to {{owner}}'s RAM, so {{owner}} receives royalty split payouts at settlement in any settlement token even without an existing balances entry.
 </div>
 
 <b>Clauses:</b>
@@ -1423,7 +1423,7 @@ icon: https://atomicassets.io/image/logo256.png#108AEE3530F4EB368A4B0C28800894CF
 ---
 <b>Description:</b>
 <div class="description">
-Deletes {{owner}}'s row from the royrecips table and frees the RAM paid by {{owner}}.
+Deletes {{owner}}'s row from the royrecips table and frees the RAM paid by {{owner}}. Future royalty split shares for {{owner}} fall back to the collection author when {{owner}} has no existing balances entry for the settlement token.
 </div>
 
 <b>Clauses:</b>

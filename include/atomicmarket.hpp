@@ -770,7 +770,7 @@ private:
 
     name require_collection_author(name collection_name);
 
-    void validate_royalty_recipients(const ROYALTYPAIR_V &recipients, name collection_author);
+    void validate_royalty_recipients(const ROYALTYPAIR_V &recipients);
 
 
     name get_collection_and_check_assets(name owner, const vector <uint64_t> &asset_ids);
