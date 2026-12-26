@@ -15,13 +15,18 @@ Author-first royalty recipient configuration with same-symbol settlement RAM pro
 
 ### Upgrading
 
+| Asset | sha256 |
+| --- | --- |
+| `atomicmarket.wasm` | `5a0888d50bfdffbf739121549ede9849726c73692d722332a4b3b100c2b5895d` |
+| `atomicmarket.abi` | `7442d0e324a2babcbc5cc1f4d31caf63115996b3c9be7f137254986654d4a77b` |
+
 - The ABI action and table schemas are unchanged from v2.2.0 (57 actions and 14 tables). Ricardian contract text updates change the `atomicmarket.abi` sha256.
 - The deploy is a `setcode` plus `setabi`. On-chain state is preserved, and existing sales, auctions, buyoffers, template buyoffers, and `royrecips` registrations keep working.
 - `setversion` takes `2.2.1`.
 
 ### Other changes
 
-- Allow collection authors to configure non-author royalty recipients in `setroyalconf`, `settemplroy`, and `setattrroy` before those accounts call `regroyrecv`. Settlement enforces zero contract-paid RAM growth for unregistered recipients by requiring either a `royrecips` row or an existing `balances` entry for the settlement token symbol, routing ineligible shares to the collection author via `logroydust`.
+- Allow collection authors to configure non-author royalty recipients in `setroyalconf`, `settemplroy`, and `setattrroy` before those accounts call `regroyrecv`. Settlement enforces zero contract-paid RAM growth for unregistered recipients by requiring either a `royrecips` row or an existing `balances` entry for the settlement token symbol, routing ineligible shares to the collection author via `logroydust`. (#26)
 
 ## [2.2.0]
 
