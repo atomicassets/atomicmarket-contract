@@ -8,16 +8,16 @@ order.
 
 ## [1.3.6]
 
-Security fix for buyoffer settlement: `acceptbuyo` could release an NFT that the contract held for an auction. Every deployment of the 1.3 line should upgrade.
+Security fix for 1.3 deployments from `v1.3.3` on: `acceptbuyo` could release an NFT that the contract held for an auction.
 
 ### Upgrading
 
 | Asset | sha256 |
 | --- | --- |
-| `atomicmarket.wasm` | `` |
-| `atomicmarket.abi` | `` |
+| `atomicmarket.wasm` | `9b1a40cc0203bcfbdfa24cebfcedb78a4eb1a5d816c2b7bf2cc8169801a972e6` |
+| `atomicmarket.abi` | `1f3120b3f7e4c7884b26b87f220c5738237450d93bc6e5ce4058dbaa81907285` |
 
-- Affected: `v1.3.3`, `v1.3.3-xpr`, `v1.3.4` and `v1.3.5`. The 2.x releases are not affected. No configuration setting on an affected version closes the defect, so the upgrade is the fix.
+- Affected: `v1.3.3`, `v1.3.3-xpr`, `v1.3.4` and `v1.3.5`. The 2.x releases are not affected. No configuration setting on an affected version closes the defect.
 - The wasm sha256 equals the on-chain code hash, so `get_code_hash` confirms which bytes are running. The attached `SHA256SUMS` carries the same two values.
 - The ABI is byte-identical to `v1.3.5`, with 45 actions and 10 tables. Wallets, indexers and SDKs that work with `v1.3.5` need no change.
 - Against `v1.3.3-xpr` the ABI is additive: it adds the actions `freezetoken`, `refundbal`, `updconftoken` and `deldelphi` and the table `frozentokens`. No existing action or table changes shape.
@@ -28,14 +28,14 @@ Security fix for buyoffer settlement: `acceptbuyo` could release an NFT that the
 
 ### Bug fixes
 
-- `acceptbuyo` requires the AtomicAssets offer to contain all assets of the buyoffer and no others. The previous comparison did not check that both lists had the same length, so an offer with fewer assets could pass. The contract then sent the buyer every asset of the buyoffer, and took a missing one from its own holdings when that NFT was in custody for an auction. The auction's highest bidder could then no longer claim the NFT.
-- `acceptbuyo` rejects an `expected_asset_ids` list whose length differs from the buyoffer. A longer list could pass before.
-- `assertsale` and `assertauct` reject an `asset_ids_to_assert` list whose length differs from the listing. An empty or partial list could pass before, so a transaction that relied on the assertion did not confirm the full contents of a bundle.
-- All four comparisons still accept the same assets in any order, and the error messages are unchanged.
+- `acceptbuyo` requires the AtomicAssets offer to contain all assets of the buyoffer and no others. The previous comparison did not check that both lists had the same length, so an offer with fewer assets could pass. The contract then sent the buyer every asset of the buyoffer, and took a missing one from its own holdings when that NFT was in custody for an auction. The auction's highest bidder could then no longer claim the NFT. `507e47c`
+- `acceptbuyo` rejects an `expected_asset_ids` list whose length differs from the buyoffer. A longer list could pass before. `507e47c`
+- `assertsale` and `assertauct` reject an `asset_ids_to_assert` list whose length differs from the listing. An empty or partial list could pass before, so a transaction that relied on the assertion did not confirm the full contents of a bundle. `507e47c`
+- All four comparisons still accept the same assets in any order, and the error messages are unchanged. `507e47c`
 
 ### Other changes
 
-- Regression tests cover shorter, longer, empty and reordered lists for the three actions, and an offer that omits an NFT held for an auction with a bid.
+- Regression tests cover shorter, longer, empty and reordered lists for the three actions, and an offer that omits an NFT held for an auction with a bid. `507e47c`
 
 ## [1.3.5]
 
