@@ -6,6 +6,37 @@ Entry headings keep the `## [X.Y.Z]` form. Each entry opens with a summary
 line, then carries the sections defined in `RELEASING.md` on `main`, in that
 order.
 
+## [1.3.6]
+
+Security fix for buyoffer settlement: `acceptbuyo` could release an NFT that the contract held for an auction. Every deployment of the 1.3 line should upgrade.
+
+### Upgrading
+
+| Asset | sha256 |
+| --- | --- |
+| `atomicmarket.wasm` | `` |
+| `atomicmarket.abi` | `` |
+
+- Affected: `v1.3.3`, `v1.3.3-xpr`, `v1.3.4` and `v1.3.5`. The 2.x releases are not affected. No configuration setting on an affected version closes the defect, so the upgrade is the fix.
+- The wasm sha256 equals the on-chain code hash, so `get_code_hash` confirms which bytes are running. The attached `SHA256SUMS` carries the same two values.
+- The ABI is byte-identical to `v1.3.5`, with 45 actions and 10 tables. Wallets, indexers and SDKs that work with `v1.3.5` need no change.
+- Against `v1.3.3-xpr` the ABI is additive: it adds the actions `freezetoken`, `refundbal`, `updconftoken` and `deldelphi` and the table `frozentokens`. No existing action or table changes shape.
+- The deploy is a `setcode` plus `setabi`, with no migration step. Existing sales, auctions, buyoffers, template buyoffers and balances keep working, bundles included.
+- The contract account needs about 3 KB more RAM than with `v1.3.5`, and about 173 KB more than with `v1.3.3-xpr`.
+- `setversion` takes `1.3.6`. The action is optional for the fix and updates only the version in the `config` table.
+- A chain that moves from `v1.3.3-xpr` also receives the changes of 1.3.4 and 1.3.5. The stricter delphioracle checks and the positive seller payout check in 1.3.5 can reject a purchase that `v1.3.3-xpr` accepted, so read both entries before the deploy.
+
+### Bug fixes
+
+- `acceptbuyo` requires the AtomicAssets offer to contain all assets of the buyoffer and no others. The previous comparison did not check that both lists had the same length, so an offer with fewer assets could pass. The contract then sent the buyer every asset of the buyoffer, and took a missing one from its own holdings when that NFT was in custody for an auction. The auction's highest bidder could then no longer claim the NFT.
+- `acceptbuyo` rejects an `expected_asset_ids` list whose length differs from the buyoffer. A longer list could pass before.
+- `assertsale` and `assertauct` reject an `asset_ids_to_assert` list whose length differs from the listing. An empty or partial list could pass before, so a transaction that relied on the assertion did not confirm the full contents of a bundle.
+- All four comparisons still accept the same assets in any order, and the error messages are unchanged.
+
+### Other changes
+
+- Regression tests cover shorter, longer, empty and reordered lists for the three actions, and an offer that omits an NFT held for an auction with a bid.
+
 ## [1.3.5]
 
 Delphioracle pair removal and settlement validation, template buyoffer self-fulfillment guard, marketplace lookup validation, and positive seller payout enforcement.

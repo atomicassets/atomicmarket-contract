@@ -1,6 +1,6 @@
 {
   "name": "atomicmarket-contract",
-  "version": "1.3.4",
+  "version": "1.3.6",
   "description": "AtomicMarket V1.3 smart contract - VeRT (@vaulta/vert) test suite",
   "main": "",
   "scripts": {
