@@ -103,3 +103,4 @@ jobs:
           python3 scripts/patch-abi.py build/atomicmarket.abi
           python3 scripts/patch-abi.py --verify-against /tmp/atomicmarket.raw.abi build/atomicmarket.abi
           node -e "const {ABI}=require('@wharfkit/antelope'); const fs=require('fs'); ABI.from(JSON.parse(fs.readFileSync('build/atomicmarket.abi','utf8'))); console.log('patched ABI parses with @wharfkit/antelope');"
+          node scripts/pack-abi.js build/atomicmarket.abi

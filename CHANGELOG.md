@@ -20,6 +20,7 @@ Author-first royalty recipient configuration with same-symbol settlement RAM pro
 | `atomicmarket.wasm` | `5a0888d50bfdffbf739121549ede9849726c73692d722332a4b3b100c2b5895d` |
 | `atomicmarket.abi` | `7442d0e324a2babcbc5cc1f4d31caf63115996b3c9be7f137254986654d4a77b` |
 
+- To check a `setabi` action in a proposal, compare its ABI hash with `d2d09a04adffb8a412572d3b9874972f5e87b663bfe1eeb7113d3195f2e74f91`. This is the sha256 of the packed binary ABI that the chain stores, and `get_raw_abi` returns it as `abi_hash`. The `atomicmarket.abi` row above is the hash of the JSON file and does not match it.
 - The ABI action and table schemas are unchanged from v2.2.0 (57 actions and 14 tables). Ricardian contract text updates change the `atomicmarket.abi` sha256.
 - The deploy is a `setcode` plus `setabi`. On-chain state is preserved, and existing sales, auctions, buyoffers, template buyoffers, and `royrecips` registrations keep working.
 - `setversion` takes `2.2.1`.

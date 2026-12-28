@@ -1,9 +1,10 @@
 # Releasing atomicmarket-contract
 
 How a version of this contract reaches GitHub Releases. A release ends at a
-rendered Release carrying `atomicmarket.wasm`, `atomicmarket.abi` and
-`SHA256SUMS` as assets, not at the pushed tag: those checksums are what a
-deployer pins and what a signer of a multi-party proposal verifies against.
+rendered Release carrying `atomicmarket.wasm`, `atomicmarket.abi`,
+`atomicmarket.abi.packed` and `SHA256SUMS` as assets, not at the pushed tag:
+those checksums are what a deployer pins and what a signer of a multi-party
+proposal verifies against.
 
 Tags are `vX.Y.Z` (`v2.0.0`), and a release candidate is `vX.Y.Z-rcN`
 (`v2.0.0-rc2`). The release artifacts are built with the CDT version CI pins,
@@ -23,9 +24,10 @@ Tags are `vX.Y.Z` (`v2.0.0`), and a release candidate is `vX.Y.Z-rcN`
 2. Build the release artifacts from a clean tree and write the checksum file:
 
     ```sh
+    yarn install --frozen-lockfile
     make clean
     make release
-    (cd build && sha256sum atomicmarket.wasm atomicmarket.abi) > SHA256SUMS
+    (cd build && sha256sum atomicmarket.wasm atomicmarket.abi atomicmarket.abi.packed) > SHA256SUMS
     ```
 
     `make release` compiles with the pinned CDT and patches the ABI back to the
@@ -39,19 +41,29 @@ Tags are `vX.Y.Z` (`v2.0.0`), and a release candidate is `vX.Y.Z-rcN`
     make clean
     bash build.sh
     python3 scripts/patch-abi.py build/atomicmarket.abi
-    (cd build && sha256sum atomicmarket.wasm atomicmarket.abi) > SHA256SUMS
+    yarn install --frozen-lockfile
+    node scripts/pack-abi.js build/atomicmarket.abi
+    (cd build && sha256sum atomicmarket.wasm atomicmarket.abi atomicmarket.abi.packed) > SHA256SUMS
     ```
 
     The checksum file uses bare asset names, so it verifies against the
-    downloaded assets in step 6. Copy its two rows into the entry's
+    downloaded assets in step 6. Copy its three rows into the entry's
     `### Upgrading` table:
 
     ```
-    | Asset | sha256 |
-    | --- | --- |
-    | `atomicmarket.wasm` | `<sha256>` |
-    | `atomicmarket.abi` | `<sha256>` |
+    | Asset | sha256 | Compare with |
+    | --- | --- | --- |
+    | `atomicmarket.wasm` | `<sha256>` | the code hash on chain and in a proposal |
+    | `atomicmarket.abi.packed` | `<sha256>` | the ABI hash on chain and in a proposal |
+    | `atomicmarket.abi` | `<sha256>` | the downloaded JSON file only |
     ```
+
+    `make release` ends with `scripts/pack-abi.js`, which writes
+    `atomicmarket.abi.packed`: the binary form of the ABI that `setabi` stores.
+    `get_raw_abi` returns the hash of those bytes as `abi_hash`, so the hash of
+    the JSON file never matches it. An explorer can hash a text encoding of the
+    ABI instead and show a third value. In that case, download the ABI from the
+    explorer, decode it to bytes and hash those.
 
     Land that as a `chore(release): X.Y.Z` commit touching `CHANGELOG.md`
     alone. The wasm and the ABI do not depend on `CHANGELOG.md`, so a build of
@@ -87,7 +99,8 @@ Tags are `vX.Y.Z` (`v2.0.0`), and a release candidate is `vX.Y.Z-rcN`
     ```sh
     scripts/release-notes.sh vX.Y.Z > notes.md
     gh release create vX.Y.Z --verify-tag --title vX.Y.Z --notes-file notes.md \
-        build/atomicmarket.wasm build/atomicmarket.abi SHA256SUMS
+        build/atomicmarket.wasm build/atomicmarket.abi \
+        build/atomicmarket.abi.packed SHA256SUMS
     ```
 
     Add `--prerelease` for a `-rcN` tag, so the candidate does not become the
@@ -103,7 +116,7 @@ Tags are `vX.Y.Z` (`v2.0.0`), and a release candidate is `vX.Y.Z-rcN`
     (cd /tmp/vX.Y.Z && sha256sum -c SHA256SUMS)
     ```
 
-    The body's table names the same two hashes. When either check fails, never
+    The body's table names the same three hashes. When either check fails, never
     re-attach an asset and never move the tag on a published Release: a
     consumer that pinned these hashes fails closed on any change, and a signer
     may already have verified a proposal against them. Cut the next patch

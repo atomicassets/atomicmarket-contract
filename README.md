@@ -45,7 +45,9 @@ AtomicMarket is a marketplace to sell and auction [AtomicAssets](https://github.
 ## Releases
 
 Tagged versions are published as GitHub Releases with the `atomicmarket.wasm`,
-`atomicmarket.abi` and `SHA256SUMS` assets attached.
+`atomicmarket.abi` and `SHA256SUMS` assets attached. Releases
+after v2.2.1 also carry `atomicmarket.abi.packed`, the ABI bytes that the chain
+stores and hashes.
 [RELEASING.md](RELEASING.md) covers how a release is cut and what its notes
 carry, and [CHANGELOG.md](CHANGELOG.md) holds the notes for each version.
 
